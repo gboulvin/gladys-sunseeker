@@ -13,5 +13,19 @@ the notes of the version's GitHub Release.
 ### Added
 
 - First version of the Sunseeker integration, created from the Gladys JavaScript template.
+- Sunseeker cloud client (EU and US regions, wireless and wired mowers): login, mower list, battery and status.
+- One Gladys device per mower, with battery, status and Start / Pause / Return to base buttons.
+- Scene triggers `mower_status_changed` and `mower_problem`, scene actions to start, pause, send home and refresh a mower.
+- Dashboard widget showing a mower's battery and status with command buttons.
+- "Test the connection" button in the Configuration screen.
+- Documentation and manifest texts in English, French, German and Spanish, and a cover image.
+
+### Changed
+
+- The SDK `@gladysassistant/integration-sdk` is at its latest version (0.16.1).
+
+### Removed
+
+- The demo devices, weather provider and demo scenes of the template.
 
 [Unreleased]: https://github.com/gboulvin/gladys-sunseeker/commits/main

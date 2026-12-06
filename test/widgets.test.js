@@ -2,76 +2,66 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { validateWidgetContent } from '@gladysassistant/integration-sdk';
 import { createFakeGladys } from '@gladysassistant/integration-sdk/testing';
-import { buildDiscoveredDevices } from '../src/devices/index.js';
-import { simulateLanSession } from '../src/devices/plug.js';
-import { DEMO_STATUS_WIDGET, WIDGETS, refreshWidgets } from '../src/widgets.js';
 import { normalizeConfig } from '../src/config.js';
+import { externalIds } from '../src/devices/mower.js';
+import { createService } from '../src/service.js';
+import { MOWER_WIDGET, WIDGETS, refreshWidgets } from '../src/widgets.js';
+import { fakeClient } from './helpers.js';
 
-const gladys = createFakeGladys();
-const config = normalizeConfig();
-const demoStatus = WIDGETS[DEMO_STATUS_WIDGET];
+const widget = WIDGETS[MOWER_WIDGET];
 
-// What the SDK passes to onWidgetGet, plus the config index.js adds.
-const getContent = (cfg = config) =>
-  demoStatus.get(gladys, { settings: {}, language: 'en', units: 'metric', config: cfg });
+function setup() {
+  const gladys = createFakeGladys();
+  const client = fakeClient();
+  const service = createService(gladys, { createClient: () => client });
+  service.configure(normalizeConfig({ email: 'a@b.c', password: 'pw' }));
+  return { gladys, service, client };
+}
 
-test('the demo_status content is rendered exactly as sent', async () => {
-  // [] = nothing the core would drop, truncate or trim to the content budget.
-  assert.deepEqual(validateWidgetContent(await getContent()), []);
-});
-
-test('the degraded plug connection content is valid too', async () => {
-  simulateLanSession(false);
-  try {
-    const content = await getContent();
-    assert.deepEqual(validateWidgetContent(content), []);
-    const status = content.components.find((component) => component.type === 'status');
-    assert.ok(
-      status.items.some((item) => item.color === 'warning'),
-      'degraded shows a warning',
-    );
-  } finally {
-    simulateLanSession(true);
-  }
-});
-
-test('the live tiles reference features the integration publishes', async () => {
-  const featureIds = new Set(
-    buildDiscoveredDevices(gladys, config).flatMap((device) =>
-      device.features.map((feature) => feature.external_id),
-    ),
+test('the widget content is valid and shows the mower', async () => {
+  const { gladys, service } = setup();
+  await service.discover();
+  await service.refreshMower(service.getMowers()[0]);
+  const content = await widget.get(service, gladys, { settings: {} });
+  assert.deepEqual(validateWidgetContent(content), []);
+  const tile = content.components.find((c) => c.device_feature);
+  assert.equal(tile.device_feature, externalIds(gladys, 'SN123').feature('battery'));
+  const buttons = content.components.filter((c) => c.type === 'button');
+  assert.deepEqual(
+    buttons.map((b) => b.action.key),
+    ['start', 'pause', 'home'],
   );
-  const liveTiles = (await getContent()).components.filter((c) => c.device_feature);
-  assert.ok(liveTiles.length > 0, 'the template demonstrates a device-bound tile');
-  for (const tile of liveTiles) {
-    assert.ok(featureIds.has(tile.device_feature), `unknown feature ${tile.device_feature}`);
-  }
 });
 
-test('every button action of the content is handled and answers a short toast', async () => {
-  const buttons = (await getContent()).components.filter((c) => c.type === 'button' && c.action);
-  assert.ok(buttons.length > 0, 'the template demonstrates a widget action');
-  for (const { action } of buttons) {
-    const message = await demoStatus.action(gladys, {
-      actionKey: action.key,
-      params: action.params ?? {},
-      settings: {},
-      config,
-    });
-    assert.ok(message.en, 'the toast carries at least the mandatory `en` text');
-    assert.ok(message.en.length <= 200, 'toasts are capped at 200 characters');
-  }
+test('the widget honours the chosen device and the empty state is valid', async () => {
+  const { gladys, service } = setup();
+  const device = externalIds(gladys, 'SN123').device;
+  const content = await widget.get(service, gladys, { settings: { device } });
+  assert.deepEqual(validateWidgetContent(content), []);
+  assert.ok(content.components.some((c) => c.type === 'button'));
+
+  const empty = createService(gladys, { createClient: () => fakeClient() });
+  empty.configure(normalizeConfig());
+  const emptyContent = await widget.get(empty, gladys, { settings: {} });
+  assert.deepEqual(validateWidgetContent(emptyContent), []);
 });
 
-test('an unknown widget action fails, so the user sees the error', async () => {
-  await assert.rejects(
-    demoStatus.action(gladys, { actionKey: 'unknown', params: {}, settings: {}, config }),
-    /Unknown widget action/,
+test('the buttons send the commands', async () => {
+  const { gladys, service, client } = setup();
+  const params = { device: externalIds(gladys, 'SN123').device };
+  for (const actionKey of ['start', 'pause', 'home']) {
+    const toast = await widget.action(service, gladys, { actionKey, params });
+    assert.ok(toast.en);
+  }
+  assert.deepEqual(
+    client.sent.map((s) => s.command),
+    ['start', 'pause', 'home'],
   );
+  await assert.rejects(widget.action(service, gladys, { actionKey: 'nope', params }));
 });
 
 test('refreshWidgets nudges every widget', () => {
-  const fresh = createFakeGladys();
-  refreshWidgets(fresh);
-  assert.deepEqual(fresh.fake.widgetRefreshes, Object.keys(WIDGETS));
+  const nudged = [];
+  refreshWidgets({ requestWidgetRefresh: (key) => nudged.push(key) });
+  assert.deepEqual(nudged, [MOWER_WIDGET]);
 });
