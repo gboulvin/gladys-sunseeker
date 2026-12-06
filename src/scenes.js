@@ -1,41 +1,41 @@
 // -----------------------------------------------------------------------------
-// Scene actions (SDK v0.14+, Gladys 5.1+).
+// Scene actions: operations a scene author places in a scene. Each one is
+// declared in the manifest `scene_actions` (same `key`) and registered by
+// index.js with `gladys.onSceneAction`. The handlers receive the RESOLVED
+// fields; `device` is the external_id of the chosen mower. Throwing fails this
+// action only.
 //
-// A scene action is an OPERATION a scene author places in a scene, with
-// parameters and a result: "identify this device", "take a snapshot", "clean
-// these rooms". Each one is declared in the manifest `scene_actions` field
-// (key, label, `fields` in the config_schema grammar, scalar `outputs`) and
-// handled here, keyed by that same `key`; index.js registers every entry with
-// `gladys.onSceneAction(key, ...)`.
-//
-// Scene TRIGGERS are the other direction ("this happened"): they are fired by
-// the device that observes the event, see src/devices/motionSensor.js.
-//
-// The rules that matter:
-//   - `fields` arrive RESOLVED: scene variables substituted, defaults applied,
-//     validated by the core; a `"source": "devices"` field is the chosen
-//     device external_id;
-//   - resolve an object of the declared `outputs` (scalars only), readable by
-//     the following actions of the scene, or `undefined` for none. Keys not
-//     declared in the manifest are dropped by the core;
-//   - throwing fails THIS action only: the scene logs it and continues. A
-//     scene action is never a condition: return an output and let the scene
-//     author gate on it;
-//   - never fire a scene event as a consequence of a received action: a scene
-//     bound to that event would loop through the integration.
+// Scene TRIGGERS are fired by the service (src/service.js) when a status
+// changes. Never fire one as a consequence of an action received here: a scene
+// bound to that event would loop.
 // -----------------------------------------------------------------------------
 
 import { createLogger } from '@gladysassistant/integration-sdk';
-import { signalDevice } from './devices/index.js';
+import { COMMANDS } from './sunseeker.js';
 
 const logger = createLogger({ name: 'scenes' });
 
+function commandAction(command) {
+  return async (service, { fields }) => {
+    logger.info(`Scene action ${command} <- ${fields.device}`);
+    await service.sendCommand(fields.device, command);
+    return { sent: true };
+  };
+}
+
 export const SCENE_ACTIONS = {
-  // The ack is awaited under the action's `timeout_seconds` (15 s in the
-  // manifest), counted from the moment the scene reaches the action.
-  async identify_device(gladys, { fields, config }) {
-    logger.info(`Scene action identify_device <- ${fields.device}`);
-    const signalled = await signalDevice(gladys, fields.device, config);
-    return { signalled };
+  start_mowing: commandAction(COMMANDS.START),
+  pause_mowing: commandAction(COMMANDS.PAUSE),
+  return_to_base: commandAction(COMMANDS.HOME),
+
+  // Outputs the fresh status key and battery for the following actions.
+  async refresh_status(service, { fields }) {
+    logger.info(`Scene action refresh_status <- ${fields.device}`);
+    const mower = await service.findMower(fields.device);
+    if (!mower) {
+      throw new Error(`Unknown mower: ${fields.device}`);
+    }
+    await service.refreshMower(mower);
+    return { status: mower.status, battery: mower.battery ?? 0 };
   },
 };

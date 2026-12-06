@@ -1,6 +1,8 @@
 # Sunseeker
 
-Sunseeker robot mowers: start, pause, return to base, battery, status
+Control your Sunseeker robot mowers from Gladys: start, pause, return to base, battery and status.
+
+This integration is not affiliated with Sunseeker. It relies on the unofficial API of the Sunseeker app, as the [Home Assistant integration](https://github.com/Sdahl1234/Sunseeker-lawn-mower) does.
 
 ## Installation
 
@@ -10,11 +12,35 @@ Sunseeker robot mowers: start, pause, return to base, battery, status
 
 ## Configuration
 
-Open the **Configuration** tab of the integration and fill in the requested fields. Each field is explained on the screen. Save: the integration connects and shows its status.
+Open the **Configuration** tab and fill in:
+
+- **E-mail** and **Password**: the account of the Sunseeker mobile app.
+- **Mower family**: _Wireless_ (V, X, S series) or _Wired_ (older models).
+- **Region**: Europe or United States (wireless models only).
+- **Refresh interval**: how often battery and status are read (60 s minimum, 300 s by default).
+
+Use **Test the connection** to check the account: it reports the number of mowers found. The integration talks to the **Sunseeker cloud** (there is no local connection), so the mowers must be online. The password is stored by Gladys and never written to the logs.
 
 ## Usage
 
-The devices found by the integration show up in Gladys. You can add them to your dashboards and use them in your scenes.
+Every mower of the account appears as a device with:
+
+- **Battery** (%);
+- **Status** (text): `idle`, `working`, `paused`, `returning`, `charging`, `charged`, `error`, `stuck`, `offline`, `sleeping`...;
+- three buttons: **Start mowing**, **Pause** and **Return to base**.
+
+To see your mowers, open the integration and use the scan, then add the devices.
+
+## Scenes and dashboards
+
+**Triggers**
+
+- _Mower status changed_: filter by mower and new status. Variables: `status`, `previous_status`, `battery`.
+- _Mower needs help_: fired on `error`, `stuck` or `offline`. Variables: `status`, `battery`.
+
+**Actions**: _Start mowing_, _Pause the mower_, _Return to base_ (output `sent`) and _Refresh the status_ (outputs `status`, `battery`).
+
+**Widget** _Robot mower_: battery, status and Start / Pause / Home buttons. Choose the mower in the widget settings (the first one by default).
 
 ## Help
 
